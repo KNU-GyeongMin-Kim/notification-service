@@ -220,10 +220,28 @@ function NoticeImage({ src, index }) {
 }
 
 function NoticeDetailPage() {
-  const { id } = useParams(); const notice = notices.find((n) => n.id === Number(id)); const navigate = useNavigate();
+
+// ------------------------------------------------------------------------------------------------------------------
+  
+  const { id } = useParams(); const navigate = useNavigate();
+  const mockNotice = notices.find((n) => n.id === Number(id));   // 홈 화면 등 아직 mock을 쓰는 곳 때문에 먼저 확인
+  const [apiNotice, setApiNotice] = useState(undefined);         // undefined: 불러오는 중, null: 없음
+  useEffect(() => {
+    if (mockNotice) return;
+    setApiNotice(undefined);
+    fetch(`/api/notices/${id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((n) => setApiNotice(n ? toCard(n) : null))
+      .catch(() => setApiNotice(null));
+  }, [id]);
+  const notice = mockNotice || apiNotice;
   const { saved, toggleSaved, markRead, user } = useStore();
   useEffect(() => { if (notice) markRead(notice.id); }, [notice?.id]);
+  if (notice === undefined) return <div className="page-wrap">불러오는 중…</div>;
   if (!notice) return <NotFoundPage />;
+
+// ----------------------------------------------------------------------------------------------------------
+  
   const imageUrls = (Array.isArray(notice.imageUrls) ? notice.imageUrls : notice.imageUrl ? [notice.imageUrl] : [])
     .filter((url) => { try { return ['http:', 'https:'].includes(new URL(url, window.location.href).protocol); } catch { return false; } });
   return <div className="page-wrap detail-page"><button className="back-link" onClick={() => navigate(-1)}><ChevronLeft size={17} /> 공지사항 목록</button><article className="detail-layout"><div className="detail-main"><div className="detail-kicker"><span className={`category-pill ${notice.color}`}>{notice.category}</span><span>{notice.source}</span><i /><span>{formatDate(notice.date)}</span></div><h1>{notice.title}</h1><div className="detail-actions"><button className={`button button-outline ${saved.includes(notice.id) ? 'saved-action' : ''}`} onClick={() => toggleSaved(notice.id)}>{saved.includes(notice.id) ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{saved.includes(notice.id) ? '저장됨' : '공지 저장'}</button><button className="button button-outline" onClick={() => { navigator.clipboard?.writeText(window.location.href); }}><span>↗</span> 링크 공유</button></div><div className="detail-divider" />
