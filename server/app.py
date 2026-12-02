@@ -65,6 +65,28 @@ def create_app():
 
         return jsonify(category=counts("category"), board_category=counts("board_category"))
 
+#-------------------------------------------------------------------------------------------------------
+    @app.get("/api/search")
+    def search():
+        q = (request.args.get("q") or "").strip()
+        if not q:
+            return jsonify(error="검색어를 입력해 주세요."), 400
+        size = min(max(request.args.get("size", config.PAGE_SIZE, type=int), 1), config.MAX_PAGE_SIZE)
+
+        try:
+            from llm.search_query import parse_query
+            parsed = parse_query(q)
+        except Exception as e:  # Ollama 꺼짐, 시간 초과, 형식 오류 모두 단순 검색으로 대체
+            log.warning("검색어 해석 실패, 단어 검색으로 대체: %s", e)
+            parsed = {"category": None, "keywords": q.split(), "recent_days": None}
+
+        rows = db.search_notices(**parsed, limit=size)
+        if not rows and parsed["category"]:   # LLM이 분류를 잘못 짚은 경우 대비
+            rows = db.search_notices(parsed["keywords"], None, parsed["recent_days"], size)
+        return jsonify(items=[notice_to_dict(r) for r in rows], total=len(rows), parsed=parsed)
+   
+#--------------------------------------------------------------------------------------------------------
+    
     @app.errorhandler(404)
     def not_found(e):
         return jsonify(error="없는 주소입니다."), 404
