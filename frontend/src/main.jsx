@@ -21,7 +21,7 @@ const detailCategories = ['\uCDE8\uC5C5\u00B7\uC778\uD134', '\uC5F0\uAD6C', '\uD
 const categoryAssignment = { 1: ['\uC7A5\uD559', '\uC7A5\uD559'], 2: ['\uD559\uC0AC', '\uD559\uC0AC'], 3: ['\uC77C\uBC18\uACF5\uC9C0', '\uCDE8\uC5C5\u00B7\uC778\uD134'], 4: ['\uC2EC\uCEF4', '\uD589\uC0AC\u00B7\uD504\uB85C\uADF8\uB7A8'], 5: ['\uC77C\uBC18\uACF5\uC9C0', '\uC5F0\uAD6C'], 6: ['\uCCA8\uCEF4', '\uD559\uC0AC'], 7: ['\uC778\uCEF4', '\uCDE8\uC5C5\u00B7\uC778\uD134'], 8: ['\uC77C\uBC18\uACF5\uC9C0', '\uD574\uC678\u00B7\uAD50\uB958'], 9: ['\uAE00\uC19D', '\uACF5\uBAA8\uC804\u00B7\uB300\uD68C'], 10: ['\uD50C\uC19D[\uAD6C.\uC2EC\uCEF4]', '\uD559\uC0AC'] };
 const categories = primaryCategories;
 
-#-------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------------
 
 const colorByCategory = { 장학: 'violet', 학사: 'blue', '취업·인턴': 'mint', '행사·프로그램': 'mint', '공모전·대회': 'orange' };
 const toCard = (n) => ({
@@ -37,7 +37,7 @@ const toCard = (n) => ({
   // deadline은 일부러 뺐어요. application_period가 자유 문장이라 daysUntil()이 깨질 수 있어요.
 });
 
-#------------------------------------------------------------------------------------------------------
+// -----------------------------------------------------------------------------------------------------------
 
 const StoreContext = createContext(null);
 const useStore = () => useContext(StoreContext);
@@ -154,27 +154,60 @@ function NoticeListPage() {
   const [draft, setDraft] = useState('');
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState('recent');
+  
+  const [results, setResults] = useState(null);   // 추가
+  const [loading, setLoading] = useState(false);  // 추가
+  const [error, setError] = useState('');         // 추가
+  
   const { saved } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const showSaved = searchParams.get('filter') === 'saved';
-  const filtered = useMemo(() => notices
-    .filter((n) => n.id !== 5 && (!showSaved || saved.includes(n.id)) && (category === primaryCategories[0] || categoryAssignment[n.id]?.[0] === category) && (!detailCategory || categoryAssignment[n.id]?.[1] === detailCategory) && (n.title + n.summary + n.source).toLowerCase().includes(query.toLowerCase()))
+
+// -------------------------------------------------------------------------------------------
+  
+const filtered = useMemo(() => {
+  if (results) return results;          // 서버가 이미 걸러서 준 검색 결과
+  return notices
+    .filter((n) => n.id !== 5 && (!showSaved || saved.includes(n.id)) && (category === primaryCategories[0] || categoryAssignment[n.id]?.[0] === category) && (!detailCategory || categoryAssignment[n.id]?.[1] === detailCategory))
     .sort((a, b) => {
       const dateValue = (value) => value ? new Date(value.replaceAll('.', '-')).getTime() : Number.POSITIVE_INFINITY;
       if (sort === 'deadline') return dateValue(a.deadline) - dateValue(b.deadline);
       return sort === 'oldest' ? dateValue(a.date) - dateValue(b.date) : dateValue(b.date) - dateValue(a.date);
-    }), [category, detailCategory, query, sort, showSaved, saved]);
+    });
+}, [results, category, detailCategory, sort, showSaved, saved]);
+
+// ------------------------------------------------------------------------------------------------------
+  
   const pageSize = 6; const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const items = filtered.slice((page - 1) * pageSize, page * pageSize);
   const selectCategory = (c) => { setCategory((current) => c === primaryCategories[0] || current === c ? primaryCategories[0] : c); setPage(1); };
   const selectDetailCategory = (c) => { setDetailCategory((old) => old === c ? '' : c); setPage(1); };
-  const search = (e) => { e.preventDefault(); setQuery(draft.trim()); setPage(1); };
+
+// ---------------------------------------------------------------------------------------------
+
+ const search = async (e) => {
+  e.preventDefault();
+  const q = draft.trim();
+  setQuery(q); setPage(1); setError('');
+  if (!q) { setResults(null); return; }
+  setLoading(true);
+  try {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    if (!res.ok) throw new Error(res.status);
+    setResults((await res.json()).items.map(toCard));
+  } catch {
+    setError('검색에 실패했어요. 잠시 후 다시 시도해 주세요.');
+  } finally { setLoading(false); }
+};
+
+// -------------------------------------------------------------------------------------------------
+  
   return <div className="page-wrap list-page"><div className="page-intro"><Eyebrow>NOTICE BOARD</Eyebrow><h1>공지사항</h1><p>학교의 모든 소식을 한곳에서 확인해 보세요.</p></div>
     <div className="list-tools"><form className="search-box" onSubmit={search}><Search size={18} /><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="궁금한 공지를 검색해 보세요" aria-label="공지 검색" /><button type="submit">검색</button></form><div className="list-tool-right"><button className={`saved-filter ${showSaved ? 'active' : ''}`} onClick={() => { setSearchParams(showSaved ? {} : { filter: 'saved' }); setPage(1); }}><Bookmark size={15} /> 저장한 공지 <span>{saved.length}</span></button><div className="sort-toggle" role="group" aria-label="정렬 기준"><button type="button" className={sort === 'recent' ? 'active' : ''} aria-pressed={sort === 'recent'} onClick={() => { setSort('recent'); setPage(1); }}>최신순</button><button type="button" className={sort === 'deadline' ? 'active' : ''} aria-pressed={sort === 'deadline'} onClick={() => { setSort('deadline'); setPage(1); }}>마감순</button><button type="button" className={sort === 'oldest' ? 'active' : ''} aria-pressed={sort === 'oldest'} onClick={() => { setSort('oldest'); setPage(1); }}>오래된순</button></div></div></div>
     <div className="category-tabs" role="tablist" aria-label="Notice categories">{categories.map((c) => { const count = c === primaryCategories[0] ? notices.length - 1 : notices.filter((n) => n.id !== 5 && categoryAssignment[n.id]?.[0] === c).length; return <button key={c} role="tab" aria-selected={category === c} className={category === c ? 'active' : ''} onClick={() => selectCategory(c)}>{c}<span>{count}</span></button>; })}</div>
     <div className="subcategory-tabs" role="group" aria-label="세부 카테고리">{detailCategories.map((c) => { const count = notices.filter((n) => n.id !== 5 && (category === primaryCategories[0] || categoryAssignment[n.id]?.[0] === category) && categoryAssignment[n.id]?.[1] === c).length; return <button type="button" key={c} className={detailCategory === c ? 'active' : ''} aria-pressed={detailCategory === c} onClick={() => selectDetailCategory(c)}>{c}<span>{count}</span></button>; })}</div>
-    <div className="results-caption"><span>{showSaved ? '저장한 공지 ' : ''}총 <strong>{filtered.length}개</strong>의 공지</span>{(query || showSaved || category !== primaryCategories[0] || detailCategory) && <button onClick={() => { setDraft(''); setQuery(''); setSearchParams({}); setCategory(primaryCategories[0]); setDetailCategory(''); setPage(1); }}>필터 지우기 <X size={13} /></button>}</div>
-    {items.length ? <div className="notice-grid two-col">{items.map((n) => <NoticeCard key={n.id} notice={n} />)}</div> : <div className="empty-state"><span><Search size={24} /></span><h3>검색 결과가 없어요</h3><p>다른 검색어를 입력하거나 카테고리를 바꿔보세요.</p><button className="button button-outline" onClick={() => { setCategory(primaryCategories[0]); setDetailCategory(''); setDraft(''); setQuery(''); setSearchParams({}); setPage(1); }}>전체 공지 보기</button></div>}
+    <div className="results-caption"><span>{showSaved ? '저장한 공지 ' : ''}총 <strong>{filtered.length}개</strong>의 공지</span>{(query || showSaved || category !== primaryCategories[0] || detailCategory) && <button onClick={() => { setDraft(''); setQuery(''); setSearchParams({}); setCategory(primaryCategories[0]); setDetailCategory(''); setPage(1); setResults(null); }}>필터 지우기 <X size={13} /></button>}</div>
+    {items.length ? <div className="notice-grid two-col">{items.map((n) => <NoticeCard key={n.id} notice={n} />)}</div> : <div className="empty-state"><span><Search size={24} /></span><h3>검색 결과가 없어요</h3><p>다른 검색어를 입력하거나 카테고리를 바꿔보세요.</p><button className="button button-outline" onClick={() => { setCategory(primaryCategories[0]); setDetailCategory(''); setDraft(''); setQuery(''); setSearchParams({}); setPage(1); setResults(null); }}>전체 공지 보기</button></div>}
     {filtered.length > pageSize && <div className="pagination"><button aria-label="이전 페이지" disabled={page === 1} onClick={() => setPage(page - 1)}><ChevronLeft size={17} /></button>{Array.from({ length: pageCount }, (_, i) => <button key={i + 1} className={page === i + 1 ? 'active' : ''} onClick={() => setPage(i + 1)}>{i + 1}</button>)}<button aria-label="다음 페이지" disabled={page === pageCount} onClick={() => setPage(page + 1)}><ChevronRight size={17} /></button></div>}
   </div>;
 }
