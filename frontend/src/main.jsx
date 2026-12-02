@@ -20,6 +20,25 @@ const primaryCategories = ['\uC804\uCCB4', '\uC77C\uBC18\uACF5\uC9C0', '\uD559\u
 const detailCategories = ['\uCDE8\uC5C5\u00B7\uC778\uD134', '\uC5F0\uAD6C', '\uD589\uC0AC\u00B7\uD504\uB85C\uADF8\uB7A8', '\uD574\uC678\u00B7\uAD50\uB958', '\uC77C\uBC18', '\uD559\uC0AC', '\uC7A5\uD559', '\uACF5\uBAA8\uC804\u00B7\uB300\uD68C'];
 const categoryAssignment = { 1: ['\uC7A5\uD559', '\uC7A5\uD559'], 2: ['\uD559\uC0AC', '\uD559\uC0AC'], 3: ['\uC77C\uBC18\uACF5\uC9C0', '\uCDE8\uC5C5\u00B7\uC778\uD134'], 4: ['\uC2EC\uCEF4', '\uD589\uC0AC\u00B7\uD504\uB85C\uADF8\uB7A8'], 5: ['\uC77C\uBC18\uACF5\uC9C0', '\uC5F0\uAD6C'], 6: ['\uCCA8\uCEF4', '\uD559\uC0AC'], 7: ['\uC778\uCEF4', '\uCDE8\uC5C5\u00B7\uC778\uD134'], 8: ['\uC77C\uBC18\uACF5\uC9C0', '\uD574\uC678\u00B7\uAD50\uB958'], 9: ['\uAE00\uC19D', '\uACF5\uBAA8\uC804\u00B7\uB300\uD68C'], 10: ['\uD50C\uC19D[\uAD6C.\uC2EC\uCEF4]', '\uD559\uC0AC'] };
 const categories = primaryCategories;
+
+#-------------------------------------------------------------------------------------------------------
+
+const colorByCategory = { 장학: 'violet', 학사: 'blue', '취업·인턴': 'mint', '행사·프로그램': 'mint', '공모전·대회': 'orange' };
+const toCard = (n) => ({
+  id: n.id,
+  title: n.title,
+  summary: n.summary || '요약을 준비하고 있어요.',
+  date: (n.date || '').slice(0, 10).replaceAll('-', '.'),
+  category: n.category || n.board_category || '일반',
+  source: n.board_category || '학과 공지',
+  color: colorByCategory[n.category] || 'blue',
+  imageUrls: n.images || [],
+  content: n.content,
+  // deadline은 일부러 뺐어요. application_period가 자유 문장이라 daysUntil()이 깨질 수 있어요.
+});
+
+#------------------------------------------------------------------------------------------------------
+
 const StoreContext = createContext(null);
 const useStore = () => useContext(StoreContext);
 const formatDate = (value) => value?.replaceAll('.', '. ');
