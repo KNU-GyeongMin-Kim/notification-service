@@ -270,3 +270,10 @@ body .detail-page .original-notice .notice-source-card a{min-height:40px;font-si
 .list-page .category-tabs button.active:after{display:none}
 
 .notice-image{margin:20px 0}.notice-image img{display:block;max-width:100%;height:auto;border-radius:10px}.notice-image p{padding:14px;background:#f7f6fa;color:#66687c;border-radius:10px;font-size:14px}.notice-image a{color:#5f51bc;text-decoration:underline}
+
+.notice-content{white-space:pre-line;overflow-wrap:anywhere}
+.request-error{margin:14px 0;color:#a83b37;overflow-wrap:anywhere}
+.request-error .button{min-height:36px}
+.settings-fields{display:grid;gap:16px;min-width:0;margin:0;padding:0;border:0}
+.pagination{align-items:center}
+.button:disabled,.save-button:disabled,.logout-button:disabled{cursor:default;opacity:.6}
