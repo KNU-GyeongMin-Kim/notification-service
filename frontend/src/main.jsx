@@ -12,6 +12,21 @@ const StoreContext = createContext(null);
 const useStore = () => useContext(StoreContext);
 const formatDate = (value) => value?.slice(0, 10).replaceAll('-', '. ') || '';
 const dateValue = (value) => Date.parse(value?.replace(' ', 'T')) || 0;
+const koreaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' });
+const sortOptions = [['recent', '최신순'], ['oldest', '오래된순'], ['deadline', '마감 임박순']];
+
+function compareDeadlines(a, b, today) {
+  if (!a || !b) return Number(Boolean(b)) - Number(Boolean(a));
+  const aClosed = a < today;
+  const bClosed = b < today;
+  if (aClosed !== bClosed) return aClosed ? 1 : -1;
+  return aClosed ? b.localeCompare(a) : a.localeCompare(b);
+}
+
+function Deadline({ value }) {
+  if (!value) return null;
+  return <span className="deadline"><Clock3 size={14} aria-hidden="true" /> 마감일 <time dateTime={value}>{formatDate(value)}</time></span>;
+}
 const summaryText = (notice) => notice.summary || ({
   pending: 'AI 요약을 준비하고 있어요.',
   failed: 'AI 요약을 불러올 수 없어요. 원문을 확인해 주세요.',
@@ -219,9 +234,12 @@ function NoticeCard({ notice, compact = false }) {
     <p className="card-summary">{summaryText(notice)}</p>
     <div className="card-bottom">
       <span className="source-name">{notice.category}{notice.has_attachments && `${notice.category ? ' · ' : ''}첨부파일 있음`}</span>
-      <button type="button" className={`save-button ${saved.includes(notice.id) ? 'is-saved' : ''}`} disabled={saveDisabled(notice.id)} aria-pressed={saved.includes(notice.id)} onClick={() => toggleSaved(notice)} aria-label={saved.includes(notice.id) ? '저장 취소' : '공지 저장'}>
-        {saved.includes(notice.id) ? <BookmarkCheck size={17} /> : <Bookmark size={17} />}
-      </button>
+      <div className="card-meta">
+        <Deadline value={notice.deadline} />
+        <button type="button" className={`save-button ${saved.includes(notice.id) ? 'is-saved' : ''}`} disabled={saveDisabled(notice.id)} aria-pressed={saved.includes(notice.id)} onClick={() => toggleSaved(notice)} aria-label={saved.includes(notice.id) ? '저장 취소' : '공지 저장'}>
+          {saved.includes(notice.id) ? <BookmarkCheck size={17} /> : <Bookmark size={17} />}
+        </button>
+      </div>
     </div>
   </article>;
 }
@@ -267,7 +285,7 @@ function NoticeListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const showSaved = searchParams.get('filter') === 'saved';
   const pageSize = 6;
-  const localFiltering = Boolean(query) || sort === 'oldest';
+  const localFiltering = Boolean(query) || sort !== 'recent';
   const filters = { board: board === allCategories ? '' : board, category };
   const categories = useRequest('categories', (signal) => api('/categories', { signal }), { refresh: true });
   const request = useRequest(JSON.stringify([filters, localFiltering, localFiltering ? 1 : page]), (signal) =>
@@ -284,11 +302,18 @@ function NoticeListPage() {
   const activeRequest = showSaved ? user ? accountSaved : session.loading || session.error ? session : guestRequest : request;
   const source = showSaved ? activeRequest.data?.items : localFiltering ? request.data : request.data?.items;
   const searchTerm = query.toLowerCase();
+  const today = koreaDate.format(new Date());
   const filtered = showSaved || localFiltering ? (source ?? []).filter((notice) =>
     (!filters.board || notice.board_category === filters.board)
     && (!category || notice.category === category)
     && [notice.title, notice.summary, notice.board_category, notice.category].some((value) => value?.toLowerCase().includes(searchTerm))
-  ).sort((a, b) => (sort === 'oldest' ? 1 : -1) * (dateValue(a.date) - dateValue(b.date))) : [];
+  ).sort((a, b) => {
+    if (sort === 'deadline') {
+      const order = compareDeadlines(a.deadline, b.deadline, today);
+      if (order) return order;
+    }
+    return (sort === 'oldest' ? 1 : -1) * (dateValue(a.date) - dateValue(b.date));
+  }) : [];
   const total = showSaved || localFiltering ? filtered.length : request.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -308,7 +333,15 @@ function NoticeListPage() {
 
   return <div className="page-wrap list-page">
     <div className="page-intro"><Eyebrow>NOTICE BOARD</Eyebrow><h1>공지사항</h1><p>학교의 모든 소식을 한곳에서 확인해 보세요.</p></div>
-    <div className="list-tools"><form className="search-box" onSubmit={search}><Search size={18} /><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="궁금한 공지를 검색해 보세요" aria-label="공지 검색" /><button type="submit">검색</button></form><div className="list-tool-right"><button className={`saved-filter ${showSaved ? 'active' : ''}`} aria-pressed={showSaved} onClick={() => { setSearchParams(showSaved ? {} : { filter: 'saved' }); setPage(1); }}><Bookmark size={15} /> 저장한 공지 <span>{saved.length}</span></button><div className="sort-toggle" role="group" aria-label="정렬 기준"><button type="button" className={sort === 'recent' ? 'active' : ''} aria-pressed={sort === 'recent'} onClick={() => { setSort('recent'); setPage(1); }}>최신순</button><button type="button" className={sort === 'oldest' ? 'active' : ''} aria-pressed={sort === 'oldest'} onClick={() => { setSort('oldest'); setPage(1); }}>오래된순</button></div></div></div>
+    <div className="list-tools">
+      <form className="search-box" onSubmit={search}><Search size={18} /><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="궁금한 공지를 검색해 보세요" aria-label="공지 검색" /><button type="submit">검색</button></form>
+      <div className="list-tool-right">
+        <button className={`saved-filter ${showSaved ? 'active' : ''}`} aria-pressed={showSaved} onClick={() => { setSearchParams(showSaved ? {} : { filter: 'saved' }); setPage(1); }}><Bookmark size={15} /> 저장한 공지 <span>{saved.length}</span></button>
+        <div className="sort-toggle" role="group" aria-label="정렬 기준">
+          {sortOptions.map(([value, label]) => <button type="button" key={value} className={sort === value ? 'active' : ''} aria-pressed={sort === value} onClick={() => { setSort(value); setPage(1); }}>{label}</button>)}
+        </div>
+      </div>
+    </div>
     <div className="category-tabs" role="group" aria-label="기본 카테고리">
       {boardOptions.map((name) => <button type="button" key={name} aria-pressed={board === name} className={board === name ? 'active' : ''} onClick={() => selectBoard(name)}>
         {name}{categories.data && <span>{name === allCategories ? latest.data?.total : countFor('board_category', name)}</span>}
@@ -374,7 +407,7 @@ function NoticeDetailPage() {
     <Link className="back-link" to="/notices"><ChevronLeft size={17} /> 공지사항 목록</Link>
     <article className="detail-layout">
       <div className="detail-main">
-        <div className="detail-kicker"><span className="category-pill blue">{notice.board_category || '공지'}</span>{notice.category && <span>{notice.category}</span>}<i /><span>{formatDate(notice.date)}</span></div>
+        <div className="detail-kicker"><span className="category-pill blue">{notice.board_category || '공지'}</span>{notice.category && <span>{notice.category}</span>}<i /><span>{formatDate(notice.date)}</span><Deadline value={notice.deadline} /></div>
         <h1>{notice.title}</h1>
         <div className="detail-actions">
           <button className={`button button-outline ${isSaved ? 'saved-action' : ''}`} aria-pressed={isSaved} disabled={saveDisabled(notice.id)} onClick={save}>{isSaved ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{isSaved ? '저장됨' : '공지 저장'}</button>

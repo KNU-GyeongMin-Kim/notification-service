@@ -123,6 +123,7 @@
 .sort-toggle{display:inline-flex;align-items:center;gap:3px;padding:4px;background:#f0eff7;border:1px solid #e6e4ef;border-radius:11px}
 .sort-toggle button{border:0;border-radius:8px;padding:9px 15px;background:transparent;color:#77798c;font-size:14px;font-weight:700;white-space:nowrap;transition:background .18s,color .18s,box-shadow .18s}
 .sort-toggle button:hover{color:#5f52bd}
+.list-tool-right{flex-wrap:wrap}
 .sort-toggle button.active{background:#fff;color:#5c4dbd;box-shadow:0 2px 7px #29243d18}
 @media(max-width:650px){.sort-toggle{padding:3px}.sort-toggle button{padding:8px 11px;font-size:12px}}
 
