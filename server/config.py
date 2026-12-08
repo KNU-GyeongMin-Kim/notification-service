@@ -29,6 +29,12 @@ FIRST_RUN_DAYS = 365
 # 작성된 지 이 일수가 넘은 글은 새로 저장돼도 알림을 보내지 않는다.
 NOTIFY_MAX_AGE_DAYS = 3
 
+# 마감 알림: 저장한 공지의 마감이 다가오면 메일. 매일 이 시각(한국 시간)부터 1시간마다 확인한다.
+# 사용자마다 며칠 전에 받을지 정한다 (기본 D-3, D-1). 0 은 마감 당일.
+REMIND_HOUR = 9
+MAX_REMIND_DAY = 14   # 최대 마감 14일 전까지
+MAX_REMIND_COUNT = 3  # 한 사람이 정할 수 있는 날 수
+
 # LLM 요약. Ollama 주소와 모델은 llm/ollama_test.py 가 환경 변수 OLLAMA_URL, OLLAMA_MODEL 로 읽는다.
 # NOTIF_LLM=0 이면 요약을 아예 하지 않는다.
 LLM_ENABLED = os.environ.get("NOTIF_LLM", "1") != "0"

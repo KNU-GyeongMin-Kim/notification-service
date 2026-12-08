@@ -40,6 +40,17 @@ MIGRATIONS = [
        );""",
            # 3: 공지 마감일 (YYYY-MM-DD, 마감일 없는 공지는 비어 있음)
     """ALTER TABLE notices ADD COLUMN deadline TEXT;""",
+    # 4: 마감 알림. users.remind_days: 마감 며칠 전에 알릴지 쉼표로 ('3,1' = D-3, D-1, '' = 받지 않음)
+    #    deadline_reminders: 보낸 마감 알림 기록 (같은 알림을 두 번 보내지 않게)
+    """ALTER TABLE users ADD COLUMN remind_days TEXT NOT NULL DEFAULT '3,1';
+       CREATE TABLE deadline_reminders (
+           id          INTEGER PRIMARY KEY AUTOINCREMENT,
+           user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           notice_id   INTEGER NOT NULL REFERENCES notices(id) ON DELETE CASCADE,
+           days_before INTEGER NOT NULL,
+           sent_at     TEXT,
+           UNIQUE (user_id, notice_id, days_before)
+       );""",
 ]
 
 
@@ -425,8 +436,9 @@ def get_user(user_id):
     return dict(row) if row else None
 
 
-def update_user_settings(user_id, notify_on=None, name=None):
-    """넘긴 값만 바꾼다. 바뀌었으면 True, 사용자가 없거나 바꿀 값이 없으면 False."""
+def update_user_settings(user_id, notify_on=None, name=None, remind_days=None):
+    """넘긴 값만 바꾼다. 바뀌었으면 True, 사용자가 없거나 바꿀 값이 없으면 False.
+    remind_days: 마감 며칠 전에 알릴지 정수 목록 (예: [3, 1]). 빈 목록이면 마감 알림을 받지 않는다."""
     fields, params = [], []
     if notify_on is not None:
         fields.append("notify_on = ?")
@@ -434,6 +446,9 @@ def update_user_settings(user_id, notify_on=None, name=None):
     if name is not None:
         fields.append("name = ?")
         params.append(name)
+    if remind_days is not None:
+        fields.append("remind_days = ?")
+        params.append(",".join(str(int(d)) for d in remind_days))
     if not fields:
         return False
     conn = get_conn()
@@ -655,6 +670,70 @@ def list_notices_with_deadline(from_date=None, limit=50):
     ).fetchall()
     conn.close()
     return [_to_dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------- 마감 알림 (김문수)
+
+
+def parse_remind_days(text):
+    """users.remind_days 글자('3,1')를 정수 목록([3, 1])으로. 비어 있으면 []."""
+    return [int(d) for d in (text or "").split(",") if d.strip().lstrip("-").isdigit()]
+
+
+def get_reminder_candidates(today=None):
+    """마감 알림을 보낼 수도 있는 (사용자, 저장한 공지) 목록.
+
+    알림을 켜고(notify_on = 1) 마감 알림 날짜를 하나 이상 정한 사용자가 저장한 공지 중,
+    마감일이 오늘(한국 시간) 이후인 것. 공지 dict 에 user_id, user_email, remind_days 를 더해 돌려준다.
+    """
+    if today is None:
+        today = _now()[:10]
+    conn = get_conn()
+    rows = conn.execute(
+        """SELECT n.*, u.id AS user_id, u.email AS user_email, u.remind_days AS user_remind_days
+           FROM saved_notices s
+           JOIN notices n ON n.id = s.notice_id
+           JOIN users u ON u.id = s.user_id
+           WHERE u.notify_on = 1 AND u.remind_days != ''
+             AND n.deadline IS NOT NULL AND n.deadline >= ?
+           ORDER BY n.deadline ASC, u.id ASC""",
+        (today,),
+    ).fetchall()
+    conn.close()
+    result = []
+    for row in rows:
+        data = _to_dict(row)
+        data["remind_days"] = parse_remind_days(data.pop("user_remind_days"))
+        result.append(data)
+    return result
+
+
+def reminder_sent(user_id, notice_id, days_before):
+    """이 마감 알림(D-days_before)을 이미 보냈으면 True."""
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT 1 FROM deadline_reminders WHERE user_id = ? AND notice_id = ? AND days_before = ?",
+        (user_id, notice_id, days_before),
+    ).fetchone()
+    conn.close()
+    return row is not None
+
+
+def log_reminder(user_id, notice_id, days_before):
+    """마감 알림 발송 기록을 남기면 True, 이미 있으면 False."""
+    conn = get_conn()
+    try:
+        conn.execute(
+            "INSERT INTO deadline_reminders (user_id, notice_id, days_before, sent_at) VALUES (?, ?, ?, ?)",
+            (user_id, notice_id, days_before, _now()),
+        )
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+
 
 if __name__ == "__main__":
     init_db()

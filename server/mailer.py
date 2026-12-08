@@ -15,7 +15,7 @@ import os
 import re
 import smtplib
 import ssl
-from datetime import datetime
+from datetime import date, datetime
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from pathlib import Path
@@ -56,20 +56,37 @@ def match_keywords(notice, keywords):
 # ---------------------------------------------------------------- 메일 만들기
 
 
-def build_notice_email(notice, to, matched_keywords=(), matched_categories=()):
+def d_day(days_left):
+    """남은 날 수를 'D-3', 'D-day' 로."""
+    return "D-day" if days_left == 0 else f"D-{days_left}"
+
+
+def build_deadline_email(notice, to, days_left):
+    """저장한 공지의 마감이 다가올 때 보내는 메일. 내용은 새 공지 알림과 같고 제목과 안내 문구만 다르다."""
+    if days_left == 0:
+        subject = f"[오늘 마감] {notice['title']}"
+    else:
+        subject = f"[마감 {d_day(days_left)}] {notice['title']}"
+    footer = "이 메일은 저장한 공지의 마감이 다가와 보내드렸습니다. 마감 알림 날짜 바꾸기·끄기: " + _settings_where()
+    return build_notice_email(notice, to, subject=subject, footer=footer)
+
+
+def build_notice_email(notice, to, matched_keywords=(), matched_categories=(), subject=None, footer=None):
     """공지 1건으로 알림 메일(EmailMessage)을 만든다. 글자 버전과 HTML 버전을 같이 넣는다.
 
     notice: DB 공지 dict (database.db 가 돌려주는 형태)
     원문 링크는 요약이 틀릴 수 있으므로 항상 넣는다.
+    subject, footer: 마감 알림처럼 제목과 맨 아래 안내 문구를 바꿀 때
     """
     title = notice["title"]
+    footer = footer or _footer_text()
     rows = _info_rows(notice, matched_keywords, matched_categories)
     summary = notice.get("summary")
     no_body = not (notice.get("content") or "").strip()
     detail_url = f"{SITE_URL}/notices/{notice['post_no']}" if SITE_URL else None
 
     msg = EmailMessage()
-    msg["Subject"] = f"[학과 공지] {title}"
+    msg["Subject"] = subject or f"[학과 공지] {title}"
     msg["From"] = formataddr((MAIL_FROM_NAME, SMTP_USER or "noreply@localhost"))
     msg["To"] = to
     msg["Message-ID"] = make_msgid(domain="notif.local")
@@ -84,7 +101,7 @@ def build_notice_email(notice, to, matched_keywords=(), matched_categories=()):
     lines += ["", f"원문 보기: {notice['url']}"]
     if detail_url:
         lines.append(f"서비스에서 보기: {detail_url}")
-    lines += ["", "AI 요약은 틀릴 수 있으니 중요한 내용은 원문을 확인해 주세요.", _footer_text()]
+    lines += ["", "AI 요약은 틀릴 수 있으니 중요한 내용은 원문을 확인해 주세요.", footer]
     msg.set_content("\n".join(lines))
 
     # HTML 버전
@@ -116,7 +133,7 @@ def build_notice_email(notice, to, matched_keywords=(), matched_categories=()):
     parts.append("</p>")
     parts.append(
         '<p style="font-size:12px;color:#999">AI 요약은 틀릴 수 있으니 중요한 내용은 원문을 확인해 주세요.<br>'
-        f"{e(_footer_text())}</p></div>"
+        f"{e(footer)}</p></div>"
     )
     msg.add_alternative("".join(parts), subtype="html")
     return msg
@@ -133,6 +150,8 @@ def _info_rows(notice, matched_keywords, matched_categories=()):
         rows.append(("분류", category))
     if notice.get("published_at"):
         rows.append(("게시일", notice["published_at"]))
+    if notice.get("deadline"):
+        rows.append(("마감일", _deadline_label(notice["deadline"])))
     if notice.get("application_period"):
         rows.append(("신청 기간", notice["application_period"]))
     if notice.get("target"):
@@ -142,9 +161,21 @@ def _info_rows(notice, matched_keywords, matched_categories=()):
     return rows
 
 
+def _deadline_label(deadline):
+    """'2026-12-12' -> '2026-12-12 (D-3)'. 이미 지났거나 날짜가 아니면 그대로."""
+    try:
+        days_left = (date.fromisoformat(deadline) - date.today()).days
+    except ValueError:
+        return deadline
+    return f"{deadline} ({d_day(days_left)})" if days_left >= 0 else deadline
+
+
+def _settings_where():
+    return f"{SITE_URL}/settings" if SITE_URL else "서비스의 알림 설정"
+
+
 def _footer_text():
-    where = f"{SITE_URL}/settings" if SITE_URL else "서비스의 알림 설정"
-    return f"이 메일은 등록한 관심 키워드나 분류에 맞는 새 공지가 올라와 보내드렸습니다. 알림 끄기: {where}"
+    return f"이 메일은 등록한 관심 키워드나 분류에 맞는 새 공지가 올라와 보내드렸습니다. 알림 끄기: {_settings_where()}"
 
 
 # ---------------------------------------------------------------- 보내기

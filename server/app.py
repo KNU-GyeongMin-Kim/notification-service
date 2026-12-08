@@ -13,7 +13,7 @@ from werkzeug.utils import safe_join
 
 from database import db
 
-from . import auth, config, jobs, notifier, summarizer
+from . import auth, config, jobs, notifier, reminder, summarizer
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ def create_app():
             last_crawl=jobs.last_crawl,
             last_summary=summarizer.last_summary,
             last_notify=notifier.last_notify,
+            last_remind=reminder.last_remind,
         )
 
     @app.get("/api/notices")

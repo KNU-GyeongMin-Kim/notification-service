@@ -62,6 +62,7 @@ def user_to_dict(user):
         "created_at": user.get("created_at"),
         "keywords": db.list_keywords(user["id"]),
         "categories": db.list_subscriptions(user["id"]),
+        "remind_days": db.parse_remind_days(user.get("remind_days")),
     }
 
 
@@ -141,8 +142,29 @@ def update_me(user_id):
     notify_on = data.get("notify_on")
     if notify_on is not None and not isinstance(notify_on, bool):
         return _error("notify_on 은 true 또는 false 여야 합니다.", 400)
-    db.update_user_settings(user_id, notify_on=notify_on, name=name)
+    remind_days = data.get("remind_days")
+    if remind_days is not None:
+        remind_days = _clean_remind_days(remind_days)
+        if remind_days is None:
+            return _error(
+                f"remind_days 는 0~{config.MAX_REMIND_DAY} 사이 정수 목록이어야 하고 "
+                f"{config.MAX_REMIND_COUNT}개까지 정할 수 있습니다. 예: [3, 1], 끄려면 []", 400)
+    db.update_user_settings(user_id, notify_on=notify_on, name=name, remind_days=remind_days)
     return jsonify(user_to_dict(db.get_user(user_id)))
+
+
+def _clean_remind_days(value):
+    """[3, 1, 3] -> [3, 1] (중복 제거, 큰 것부터). 형식이 틀리면 None."""
+    if not isinstance(value, list):
+        return None
+    days = set()
+    for d in value:
+        if isinstance(d, bool) or not isinstance(d, int) or not 0 <= d <= config.MAX_REMIND_DAY:
+            return None
+        days.add(d)
+    if len(days) > config.MAX_REMIND_COUNT:
+        return None
+    return sorted(days, reverse=True)
 
 
 # ---------------------------------------------------------------- 키워드

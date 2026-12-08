@@ -7,6 +7,7 @@
     python -m server --backfill 365  # 최근 365일 글을 모두 수집하고 끝냄 (이미 있는 글은 건너뜀)
     python -m server --summarize     # 요약 대기 공지를 모두 LLM 으로 요약하고 끝냄
     python -m server --notify        # 알림 대기 공지를 한 번 처리하고 끝냄
+    python -m server --remind        # 마감 알림을 지금 한 번 확인하고 끝냄
 """
 
 import argparse
@@ -19,7 +20,7 @@ from datetime import datetime
 import waitress
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import config, jobs, notifier, summarizer
+from . import config, jobs, notifier, reminder, summarizer
 from .app import create_app
 
 
@@ -74,6 +75,7 @@ def main():
     parser.add_argument("--backfill", type=int, metavar="DAYS", help="최근 DAYS일 글을 모두 수집하고 끝낸다")
     parser.add_argument("--summarize", action="store_true", help="요약 대기 공지를 모두 요약하고 끝낸다")
     parser.add_argument("--notify", action="store_true", help="알림 대기 공지를 한 번 처리하고 끝낸다")
+    parser.add_argument("--remind", action="store_true", help="마감 알림을 지금 한 번 확인하고 끝낸다")
     parser.add_argument("--host", default=config.HOST, help="접속을 받을 주소 (기본 127.0.0.1)")
     parser.add_argument("--port", type=int, default=config.PORT)
     args = parser.parse_args()
@@ -98,6 +100,11 @@ def main():
         notifier.notify_pending()
         return
 
+    if args.remind:
+        sent, failed = reminder.remind_pending()
+        logging.info("마감 알림 확인 끝: %d통 발송, %d통 실패", sent, failed)
+        return
+
     sock = _bind(args.host, args.port)
 
     if not args.no_scheduler:
@@ -117,6 +124,16 @@ def main():
             minutes=config.SUMMARIZE_INTERVAL_MINUTES,
             max_instances=1,
             coalesce=True,
+        )
+        # 마감 알림: 매일 REMIND_HOUR 시부터 23시까지 매시 정각 (이미 보낸 알림은 건너뜀)
+        scheduler.add_job(
+            reminder.remind_pending,
+            "cron",
+            hour=f"{config.REMIND_HOUR}-23",
+            minute=0,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=600,
         )
         scheduler.start()
 
