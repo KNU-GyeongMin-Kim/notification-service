@@ -34,6 +34,7 @@ python -m server --notify        # 알림 대기 공지를 한 번 처리하고 
 
 - 주소: http://127.0.0.1:5000
 - DB 파일: `database/notices.db` (저장소에는 올라가지 않음). DB 코드는 `database/db.py`
+- 로그: 화면과 `logs/server.log`에 같이 남습니다 (파일당 5MB, 최근 5개 보관, 저장소에는 올라가지 않음). 위치는 `NOTIF_LOG_DIR`로 바꿀 수 있습니다.
 - 사이트 규칙에 따라 요청 사이에 10초씩 쉬므로 글 1건에 약 10초 걸립니다. 첫 수집 기간은 `config.py`의 `FIRST_RUN_DAYS`로 바꿀 수 있습니다. 개발 중에는 `python -m server --backfill 7`로 짧게 채워두는 걸 추천합니다.
 
 ## 서버 컴퓨터에 배포하기
@@ -88,6 +89,7 @@ python -m server --notify        # 알림 대기 공지를 한 번 처리하고 
 `summarizer.py`가 LLM 담당이 만든 `llm/ollama_test.py`의 `summarize_and_classify(notice)`를 그대로 부릅니다. 서버는 순서와 실패 처리만 맡습니다.
 
 - 결과(`summary`, `category`)는 DB에 저장되고 `summary_status`가 `done`이 됩니다.
+- 결과에 `deadline`이 있으면 마감일로 저장합니다. `2026-12-12`, `2026.12.12.`, `2026년 12월 12일`, 뒤에 시각이 붙은 형태를 받고, `해당없음`처럼 날짜가 아니면 저장하지 않습니다. LLM 담당에게는 `YYYY-MM-DD` 또는 `null`로 달라고 요청했습니다.
 - **처리 순서:** 알림 대상인 새 공지부터, 그다음 최신 글부터. 기간 수집으로 쌓인 옛 공지 수백 건 뒤에서 새 공지가 기다리지 않게 하기 위해서입니다.
 - **Ollama에 연결할 수 없으면**(꺼짐, 주소 틀림, 모델 없음) 그 차례를 멈추고 공지는 대기 상태로 둡니다. Ollama가 켜지면 다음 차례에 이어서 처리합니다. 공지를 실패로 표시하지 않습니다.
 - **모델 응답이 형식에 맞지 않으면**(정해진 8개 분류 밖 등) 그 공지만 `failed`로 표시하고 넘어갑니다.
@@ -183,6 +185,7 @@ python -m server.demo clear               # 시연용 공지와 발송 기록 �
 | `GET /api/notices` | 공지 목록 (최신순) |
 | `GET /api/notices/<id>` | 공지 상세 (본문, 이미지, 첨부파일 포함) |
 | `GET /api/categories` | 분류별 공지 개수 (세부 분류, 사이트 분류 따로) |
+| `GET /api/search?q=질문` | 자연어 검색 (전수민) |
 
 ### 공지 목록
 
@@ -223,6 +226,23 @@ python -m server.demo clear               # 시연용 공지와 발송 기록 �
 - `category`, `summary`, `target`, `application_period`: LLM 요약이 붙기 전에는 `null`입니다.
 - `summary_status`: `pending`(요약 대기), `done`(완료), `failed`(실패), `skipped`(본문이 없어 건너뜀)
 - `deadline`: 마감일 `YYYY-MM-DD`, 없으면 `null`. 목록·상세·저장한 공지(`/api/me/saved`) 모두 같은 필드입니다.
+
+### 자연어 검색
+
+`GET /api/search?q=장학금 신청 언제까지야?&size=20`
+
+LLM이 질문을 세부 분류·키워드·기간으로 바꾸고(`llm/search_query.py`), 제목·요약·대상·본문에서 키워드를 찾아 점수순으로 돌려줍니다.
+
+```json
+{
+  "items": [ /* 공지 목록과 같은 모양 */ ],
+  "total": 2,
+  "parsed": {"category": "장학", "keywords": ["장학금", "장학"], "recent_days": null}
+}
+```
+
+- Ollama가 꺼져 있거나 키워드를 못 뽑으면 질문 단어로 그대로 찾습니다. 분류·기간 조건 때문에 결과가 없으면 조건을 빼고 다시 찾습니다.
+- 검색어가 비면 400, 100자를 넘으면 400입니다.
 
 ### 분류 목록
 

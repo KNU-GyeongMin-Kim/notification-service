@@ -284,6 +284,43 @@ def list_notices(category=None, board_category=None, limit=20, offset=0):
     return [_to_dict(row) for row in rows], total
 
 
+# ---------------------------------------------------------------- 자연어 검색 (전수민)
+
+
+def search_notices(keywords, category=None, recent_days=None, limit=20):
+    """키워드가 제목·요약·대상·본문에 들어간 공지를 점수순으로 돌려준다."""
+    keywords = [k.strip().lower() for k in keywords if k and k.strip()]
+    if not keywords:
+        return []
+    weights = {"title": 3, "summary": 2, "target": 2, "content": 1}
+    esc = lambda k: "%" + k.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+    ors, params = [], []
+    for k in keywords:
+        for col in weights:
+            ors.append(f"{col} LIKE ? ESCAPE '\\'")
+            params.append(esc(k))
+    where = ["(" + " OR ".join(ors) + ")"]
+    if category:
+        where.append("category = ?")
+        params.append(category)
+    if recent_days:
+        cutoff = (datetime.now(KST) - timedelta(days=recent_days)).strftime("%Y-%m-%d")
+        where.append("published_at >= ?")
+        params.append(cutoff)
+
+    conn = get_conn()
+    rows = conn.execute(f"SELECT * FROM notices WHERE {' AND '.join(where)}", params).fetchall()
+    conn.close()
+
+    scored = []
+    for row in rows:
+        score = sum(w for col, w in weights.items() for k in keywords if k in (row[col] or "").lower())
+        scored.append((score, row["published_at"] or "", row))
+    scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    return [_to_dict(r) for _, _, r in scored[:limit]]
+
+
 def get_notices_to_summarize_new_first(limit=20):
     """요약 대기 공지를 알림 대상(notified=0)부터, 그 안에서는 최신 글부터 가져온다.
 

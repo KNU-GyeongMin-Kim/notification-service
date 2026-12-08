@@ -11,6 +11,7 @@
 
 import argparse
 import logging
+import logging.handlers
 import socket
 import sys
 from datetime import datetime
@@ -41,6 +42,31 @@ def _bind(host, port):
     return sock
 
 
+def _setup_logging():
+    """로그를 화면과 파일(logs/server.log)에 같이 남긴다. 창을 닫아도 무슨 일이 있었는지 볼 수 있게."""
+    fmt = logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+
+    console = logging.StreamHandler()
+    console.setFormatter(fmt)
+    root.addHandler(console)
+
+    try:
+        config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+        file_handler = logging.handlers.RotatingFileHandler(
+            config.LOG_DIR / "server.log",
+            maxBytes=config.LOG_MAX_BYTES,
+            backupCount=config.LOG_BACKUP_COUNT,
+            encoding="utf-8",
+        )
+    except OSError as e:  # 파일을 못 만들어도 서버는 돌아가게
+        root.warning("로그 파일을 만들 수 없어 화면에만 남깁니다: %s", e)
+        return
+    file_handler.setFormatter(fmt)
+    root.addHandler(file_handler)
+
+
 def main():
     parser = argparse.ArgumentParser(description="학과 공지 알림 서비스 서버")
     parser.add_argument("--no-scheduler", action="store_true", help="자동 수집을 켜지 않는다")
@@ -52,7 +78,7 @@ def main():
     parser.add_argument("--port", type=int, default=config.PORT)
     args = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+    _setup_logging()
 
     app = create_app()  # DB 준비도 여기서 한다
 

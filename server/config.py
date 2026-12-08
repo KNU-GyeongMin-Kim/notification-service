@@ -47,6 +47,14 @@ SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 SECRET_KEY_FROM_ENV = bool(os.environ.get("SECRET_KEY"))
 MIN_PASSWORD_LENGTH = 8
 
+# 로그 파일 위치. 파일당 5MB, 최근 5개까지 남긴다 (server.log, server.log.1, ...)
+LOG_DIR = Path(os.environ.get("NOTIF_LOG_DIR") or ROOT / "logs")
+LOG_MAX_BYTES = 5 * 1024 * 1024
+LOG_BACKUP_COUNT = 5
+
+# 자연어 검색어 최대 글자 수
+MAX_SEARCH_LENGTH = 100
+
 # 목록 한 페이지 기본/최대 개수
 PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100

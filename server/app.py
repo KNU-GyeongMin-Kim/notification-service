@@ -89,6 +89,36 @@ def create_app():
 
         return jsonify(category=counts("category"), board_category=counts("board_category"))
 
+    @app.get("/api/search")
+    def search():
+        """자연어 검색 (전수민). LLM 이 질문을 분류·키워드로 바꾸고, DB 에서 점수순으로 찾는다."""
+        q = (request.args.get("q") or "").strip()
+        if not q:
+            return jsonify(error="검색어를 입력해 주세요."), 400
+        if len(q) > config.MAX_SEARCH_LENGTH:
+            return jsonify(error=f"검색어는 {config.MAX_SEARCH_LENGTH}자 이하로 입력해 주세요."), 400
+        size = min(max(request.args.get("size", config.PAGE_SIZE, type=int), 1), config.MAX_PAGE_SIZE)
+
+        words = q.split()[:10]
+        parsed = None
+        if config.LLM_ENABLED:
+            try:
+                from llm.search_query import parse_query
+
+                parsed = parse_query(q)
+            except Exception as e:  # Ollama 꺼짐, 시간 초과, 형식 오류 모두 단순 검색으로 대체
+                log.warning("검색어 해석 실패, 단어 검색으로 대체: %s", e)
+        if not parsed or not parsed["keywords"]:  # LLM 을 안 쓰거나 키워드를 못 뽑으면 질문 단어 그대로
+            parsed = {"category": (parsed or {}).get("category"), "keywords": words,
+                      "recent_days": (parsed or {}).get("recent_days")}
+
+        rows = db.search_notices(**parsed, limit=size)
+        if not rows and (parsed["category"] or parsed["recent_days"]):  # LLM 이 조건을 잘못 짚은 경우 대비
+            rows = db.search_notices(parsed["keywords"], None, None, size)
+        if not rows and parsed["keywords"] != words:  # LLM 키워드로도 없으면 질문 단어로 한 번 더
+            rows = db.search_notices(words, None, None, size)
+        return jsonify(items=[notice_to_dict(r) for r in rows], total=len(rows), parsed=parsed)
+    
     @app.errorhandler(404)
     def not_found(e):
         # API 주소가 아니면 빌드된 화면에서 찾는다. 라우트로 만들지 않아서 API 의 404/405 응답에 영향이 없다.
