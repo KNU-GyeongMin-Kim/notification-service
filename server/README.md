@@ -23,7 +23,8 @@
 
 ```
 pip install -r requirements.txt
-python -m server                 # API 서버 + 10분마다 자동 수집
+python -m server                 # API 서버 + 10분마다 자동 수집 (빌드한 화면이 있으면 화면도)
+python -m server --host 0.0.0.0  # 다른 컴퓨터에서도 접속할 수 있게
 python -m server --no-scheduler  # API 서버만 (자동 수집 끔, 화면 작업할 때)
 python -m server --crawl-once    # 수집 한 번만 하고 끝냄
 python -m server --backfill 365  # 최근 365일 글을 모두 수집하고 끝냄 (이미 있는 글은 건너뜀)
@@ -34,6 +35,39 @@ python -m server --notify        # 알림 대기 공지를 한 번 처리하고 
 - 주소: http://127.0.0.1:5000
 - DB 파일: `database/notices.db` (저장소에는 올라가지 않음). DB 코드는 `database/db.py`
 - 사이트 규칙에 따라 요청 사이에 10초씩 쉬므로 글 1건에 약 10초 걸립니다. 첫 수집 기간은 `config.py`의 `FIRST_RUN_DAYS`로 바꿀 수 있습니다. 개발 중에는 `python -m server --backfill 7`로 짧게 채워두는 걸 추천합니다.
+
+## 서버 컴퓨터에 배포하기
+
+서버가 빌드된 화면(`frontend/dist`)도 함께 보여주므로, 주소 하나로 화면과 API를 모두 쓸 수 있습니다. 운영용 서버(`waitress`)로 실행됩니다.
+
+1. 파이썬, Node.js, Ollama를 설치하고 저장소를 받습니다.
+2. 도구와 모델을 설치합니다.
+   ```
+   pip install -r requirements.txt
+   ollama pull qwen3.5:9b
+   ```
+3. `.env.example`을 복사해 `.env`를 만들고 메일 계정, 앱 비밀번호, `SECRET_KEY`를 넣습니다. 실제로 메일을 보내려면 `MAIL_DRY_RUN=0`, 다른 컴퓨터에서 접속하려면 `NOTIF_HOST=0.0.0.0`으로 바꿉니다.
+4. 화면을 빌드합니다. 화면 코드가 바뀔 때마다 다시 합니다.
+   ```
+   cd frontend
+   npm ci
+   npx vite build
+   cd ..
+   ```
+5. 공지를 채우고 요약합니다. 1년치 수집은 약 1시간 30분 걸립니다.
+   ```
+   python -m server --backfill 365
+   python -m server --summarize
+   ```
+6. 서버를 켭니다: `python -m server`
+7. 방화벽에서 5000번 포트를 열고, 다른 컴퓨터에서 `http://서버주소:5000`에 접속해 봅니다.
+
+주의할 점:
+
+- **서버는 하나만 켭니다.** 두 개가 켜지면 수집과 알림 메일이 두 번 돕니다. 같은 주소와 포트로 하나 더 켜면 자동 수집을 시작하기 전에 오류를 내고 끝나지만, 포트를 다르게 주면 막지 못합니다.
+- **Ollama 포트(11434)는 외부에 열지 않습니다.** 인증 기능이 없습니다.
+- **HTTP는 암호화되지 않습니다.** 비밀번호가 그대로 전송되므로, HTTPS를 적용하기 전에는 시연용 계정으로만 쓰고 실제 사용자를 받지 않습니다.
+- 터미널을 닫거나 컴퓨터를 다시 켜면 서버도 꺼집니다. 자동 실행은 운영체제에 맞게 따로 설정해야 합니다.
 
 ## 파일 구성
 

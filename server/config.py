@@ -16,6 +16,7 @@ load_dotenv(ROOT / ".env")
 # 시험할 때만 환경 변수 NOTIF_DB_PATH 로 다른 파일을 쓴다.
 DB_PATH = os.environ.get("NOTIF_DB_PATH")
 
+# 접속을 받을 주소. 127.0.0.1 이면 이 컴퓨터에서만, 0.0.0.0 이면 다른 컴퓨터에서도 접속할 수 있다.
 HOST = os.environ.get("NOTIF_HOST", "127.0.0.1")
 PORT = int(os.environ.get("NOTIF_PORT", "5000"))
 
@@ -33,6 +34,9 @@ NOTIFY_MAX_AGE_DAYS = 3
 LLM_ENABLED = os.environ.get("NOTIF_LLM", "1") != "0"
 SUMMARIZE_INTERVAL_MINUTES = 2  # 요약 대기 공지를 확인하는 주기
 SUMMARIZE_BATCH = 20            # 한 번에 처리할 최대 건수 (1건 약 4초)
+
+# 빌드한 화면 폴더 (frontend 폴더에서 npx vite build 로 만든다). 있으면 서버가 화면도 함께 보여준다.
+FRONTEND_DIST = Path(os.environ.get("NOTIF_FRONTEND_DIST") or ROOT / "frontend" / "dist")
 
 # 화면(React 개발 서버) 주소. 이 주소에서 오는 요청만 허용한다.
 CORS_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}

@@ -4,15 +4,21 @@ API 목록은 server/README.md 참고.
 """
 
 import logging
+import mimetypes
 from datetime import timedelta
+from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
+from werkzeug.utils import safe_join
 
 from database import db
 
 from . import auth, config, jobs, notifier, summarizer
 
 log = logging.getLogger(__name__)
+
+# 윈도우는 레지스트리 설정에 따라 .js 를 text/plain 으로 보내기도 하는데, 그러면 브라우저가 화면 코드를 실행하지 않는다.
+mimetypes.add_type("text/javascript", ".js")
 
 
 def create_app():
@@ -85,13 +91,39 @@ def create_app():
 
     @app.errorhandler(404)
     def not_found(e):
-        return jsonify(error="없는 주소입니다."), 404
+        # API 주소가 아니면 빌드된 화면에서 찾는다. 라우트로 만들지 않아서 API 의 404/405 응답에 영향이 없다.
+        page = _frontend_response(request.path) if request.method in ("GET", "HEAD") else None
+        return page or (jsonify(error="없는 주소입니다."), 404)
 
     @app.errorhandler(405)
     def method_not_allowed(e):
         return jsonify(error="이 주소에서 지원하지 않는 요청 방식입니다."), 405
 
     return app
+
+
+def _frontend_response(path):
+    """빌드된 화면(frontend/dist)의 응답. 화면이 없거나 API·없는 파일 주소면 None."""
+    index = config.FRONTEND_DIST / "index.html"
+    if path == "/api" or path.startswith("/api/") or not index.is_file():
+        return None
+
+    name = path.lstrip("/")
+    if name:
+        found = safe_join(str(config.FRONTEND_DIST), name)  # 폴더 밖(../)을 가리키면 None
+        if found is None:
+            return None
+        if Path(found).is_file() and Path(found) != index:
+            # assets/ 안의 파일은 내용이 바뀌면 이름도 바뀌므로 오래 보관해도 된다
+            max_age = 31536000 if name.startswith("assets/") else None
+            return send_file(Path(found).resolve(), max_age=max_age)
+        if name.startswith("assets/"):
+            return None
+
+    # /notices/123 처럼 React 가 처리하는 주소는 index.html 을 보낸다 (새로고침해도 화면이 나오게)
+    resp = send_file(index.resolve())
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 def _filter_value(name):
