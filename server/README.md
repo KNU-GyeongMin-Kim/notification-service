@@ -161,12 +161,15 @@ python -m server.demo list-presets       # 준비된 예시: 장학, 공모전, 
 python -m server.demo add 장학            # 예시 공지를 넣고 바로 요약 -> 알림까지 실행
 python -m server.demo add --title "제목" --content "본문"
 python -m server.demo add 장학 --no-run   # 넣기만 하고 요약·알림은 실행 중인 서버에 맡김
+python -m server.demo add 장학 --deadline 2026-12-20   # 마감일 직접 지정
+python -m server.demo set-deadline 29537 2026-12-15    # 아무 공지(실제 공지 포함)에 마감일 넣기, none 이면 지움
 python -m server.demo list                # 시연용 공지와 요약·알림 상태
 python -m server.demo clear               # 시연용 공지와 발송 기록 모두 삭제 (실제 공지는 그대로)
 ```
 
 - 시연용 공지는 **음수 글번호**(-1, -2, ...)로 저장되고 제목 앞에 `[시연용]`이 붙습니다. 실제 게시판 글과 섞이지 않고 새 글 수집에도 영향을 주지 않습니다.
 - 게시일이 지금 시각이라 목록 맨 위에 나오고, 새 공지로 취급되어 알림 대상이 됩니다.
+- 예시 공지의 날짜는 넣는 날 기준으로 채워지고 마감일도 붙습니다 (장학 4일 뒤, 공모전 2일 뒤, 취업 7일 뒤, 이미지는 없음).
 - 화면에서는 `/api/notices/-1`처럼 음수 번호로 상세를 볼 수 있습니다.
 - 발표가 끝나면 `clear`로 지웁니다.
 
@@ -206,6 +209,7 @@ python -m server.demo clear               # 시연용 공지와 발송 기록 �
       "summary_status": "pending",
       "target": null,
       "application_period": null,
+      "deadline": "2026-12-12",
       "has_attachments": true
     }
   ],
@@ -218,6 +222,7 @@ python -m server.demo clear               # 시연용 공지와 발송 기록 �
 - 분류는 두 가지를 같이 씁니다. `category`는 팀이 정한 세부 분류(LLM이 붙임), `board_category`는 사이트 자체 분류입니다.
 - `category`, `summary`, `target`, `application_period`: LLM 요약이 붙기 전에는 `null`입니다.
 - `summary_status`: `pending`(요약 대기), `done`(완료), `failed`(실패), `skipped`(본문이 없어 건너뜀)
+- `deadline`: 마감일 `YYYY-MM-DD`, 없으면 `null`. 목록·상세·저장한 공지(`/api/me/saved`) 모두 같은 필드입니다.
 
 ### 분류 목록
 

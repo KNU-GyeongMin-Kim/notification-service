@@ -145,6 +145,7 @@ def notice_to_dict(row, detail=False):
         "summary_status": row["summary_status"],
         "target": row["target"],
         "application_period": row["application_period"],
+        "deadline": row.get("deadline") or None,  # 마감일 'YYYY-MM-DD', 없으면 null
         "has_attachments": bool(row["attachments"]),
     }
     if detail:
