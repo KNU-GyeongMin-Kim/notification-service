@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Bell, Monitor, Bookmark, BookmarkCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, GraduationCap, LogIn, LogOut, Menu, Search, Sparkles, X } from 'lucide-react';
 import './styles.css';
-import { api, fetchNotices, fetchRecentNotices } from './api';
+import { api, fetchNotices, fetchRecentNotices, searchNotices } from './api';
 
 const primaryCategories = ['\uC804\uCCB4', '\uC77C\uBC18\uACF5\uC9C0', '\uD559\uC0AC', '\uC7A5\uD559', '\uC2EC\uCEF4', '\uCCA8\uCEF4', '\uC778\uCEF4', '\uAE00\uC19D', '\uD50C\uC19D[\uAD6C.\uC2EC\uCEF4]', 'ICT\uC735\uD569[\uD559\uBD80]'];
 const detailCategories = ['\uCDE8\uC5C5\u00B7\uC778\uD134', '\uC5F0\uAD6C', '\uD589\uC0AC\u00B7\uD504\uB85C\uADF8\uB7A8', '\uD574\uC678\u00B7\uAD50\uB958', '\uC77C\uBC18', '\uD559\uC0AC', '\uC7A5\uD559', '\uACF5\uBAA8\uC804\u00B7\uB300\uD68C'];
@@ -280,17 +280,23 @@ function NoticeListPage() {
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
   const [page, setPage] = useState(1);
-  const [sort, setSort] = useState('recent');
+  const [selectedSort, setSelectedSort] = useState(null);
   const { saved, user, session, accountSaved, latest } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const showSaved = searchParams.get('filter') === 'saved';
   const pageSize = 6;
-  const localFiltering = Boolean(query) || sort !== 'recent';
+  const searching = Boolean(query) && !showSaved;
+  const sort = selectedSort ?? (searching ? 'relevance' : 'recent');
+  const sortChoices = searching ? [['relevance', '관련도순'], ...sortOptions] : sortOptions;
+  const recentSubset = !searching && sort !== 'recent';
+  const localPaging = showSaved || searching || recentSubset;
   const filters = { board: board === allCategories ? '' : board, category };
   const categories = useRequest('categories', (signal) => api('/categories', { signal }), { refresh: true });
-  const request = useRequest(JSON.stringify([filters, localFiltering, localFiltering ? 1 : page]), (signal) =>
-    localFiltering ? fetchRecentNotices({ ...filters, signal }) : fetchNotices({ ...filters, page, size: pageSize, signal }),
-  { enabled: !showSaved, refresh: true });
+  const request = useRequest(JSON.stringify([filters, recentSubset, recentSubset ? 1 : page]), async (signal) => {
+    if (recentSubset) return { items: await fetchRecentNotices({ ...filters, signal }) };
+    return fetchNotices({ ...filters, page, size: pageSize, signal });
+  }, { enabled: !showSaved && !searching, refresh: true });
+  const searchRequest = useRequest(query, (signal) => searchNotices(query, signal), { enabled: searching });
   const guestRequest = useRequest(`guest:${saved.join(',')}`, async (signal) => {
     const items = await Promise.all(saved.map(async (id) => {
       try { return await api(`/notices/${id}`, { signal }); }
@@ -299,28 +305,30 @@ function NoticeListPage() {
     return { items: items.filter(Boolean) };
   }, { enabled: showSaved && !user && !session.loading && !session.error });
 
-  const activeRequest = showSaved ? user ? accountSaved : session.loading || session.error ? session : guestRequest : request;
-  const source = showSaved ? activeRequest.data?.items : localFiltering ? request.data : request.data?.items;
+  const savedRequest = user ? accountSaved : session.loading || session.error ? session : guestRequest;
+  const activeRequest = showSaved ? savedRequest : searching ? searchRequest : request;
+  const source = activeRequest.data?.items;
   const searchTerm = query.toLowerCase();
   const today = koreaDate.format(new Date());
-  const filtered = showSaved || localFiltering ? (source ?? []).filter((notice) =>
+  const filtered = localPaging ? (source ?? []).filter((notice) =>
     (!filters.board || notice.board_category === filters.board)
     && (!category || notice.category === category)
-    && [notice.title, notice.summary, notice.board_category, notice.category].some((value) => value?.toLowerCase().includes(searchTerm))
-  ).sort((a, b) => {
+    && (!showSaved || !searchTerm || [notice.title, notice.summary, notice.board_category, notice.category].some((value) => value?.toLowerCase().includes(searchTerm)))
+  ) : [];
+  if (localPaging && sort !== 'relevance') filtered.sort((a, b) => {
     if (sort === 'deadline') {
       const order = compareDeadlines(a.deadline, b.deadline, today);
       if (order) return order;
     }
     return (sort === 'oldest' ? 1 : -1) * (dateValue(a.date) - dateValue(b.date));
-  }) : [];
-  const total = showSaved || localFiltering ? filtered.length : request.data?.total ?? 0;
+  });
+  const total = localPaging ? filtered.length : request.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const items = showSaved || localFiltering ? filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize) : source ?? [];
+  const items = localPaging ? filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize) : source ?? [];
   useEffect(() => {
-    if (!showSaved && !localFiltering && request.data && page > pageCount) setPage(pageCount);
-  }, [showSaved, localFiltering, request.data, page, pageCount]);
+    if (!localPaging && request.data && page > pageCount) setPage(pageCount);
+  }, [localPaging, request.data, page, pageCount]);
 
   const clearFilters = () => {
     setDraft(''); setQuery(''); setSearchParams({}); setBoard(allCategories); setCategory(''); setPage(1);
@@ -334,11 +342,11 @@ function NoticeListPage() {
   return <div className="page-wrap list-page">
     <div className="page-intro"><Eyebrow>NOTICE BOARD</Eyebrow><h1>공지사항</h1><p>학교의 모든 소식을 한곳에서 확인해 보세요.</p></div>
     <div className="list-tools">
-      <form className="search-box" onSubmit={search}><Search size={18} /><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="궁금한 공지를 검색해 보세요" aria-label="공지 검색" /><button type="submit">검색</button></form>
+      <form className="search-box" onSubmit={search}><Search size={18} /><input value={draft} maxLength={100} onChange={(e) => setDraft(e.target.value)} placeholder="궁금한 공지를 검색해 보세요" aria-label="공지 검색" /><button type="submit">검색</button></form>
       <div className="list-tool-right">
         <button className={`saved-filter ${showSaved ? 'active' : ''}`} aria-pressed={showSaved} onClick={() => { setSearchParams(showSaved ? {} : { filter: 'saved' }); setPage(1); }}><Bookmark size={15} /> 저장한 공지 <span>{saved.length}</span></button>
         <div className="sort-toggle" role="group" aria-label="정렬 기준">
-          {sortOptions.map(([value, label]) => <button type="button" key={value} className={sort === value ? 'active' : ''} aria-pressed={sort === value} onClick={() => { setSort(value); setPage(1); }}>{label}</button>)}
+          {sortChoices.map(([value, label]) => <button type="button" key={value} className={sort === value ? 'active' : ''} aria-pressed={sort === value} onClick={() => { setSelectedSort(value === 'relevance' ? null : value); setPage(1); }}>{label}</button>)}
         </div>
       </div>
     </div>
@@ -354,7 +362,7 @@ function NoticeListPage() {
     </div>
     {categories.error && <RequestStatus request={categories} />}
     <div className="results-caption">
-      <span>{showSaved ? '저장한 공지 ' : localFiltering ? '최근 최대 300건 기준 · ' : ''}{source && <>총 <strong>{total}개</strong>의 공지</>}</span>
+      <span>{showSaved ? '저장한 공지 ' : searching ? '검색 결과 (상위 100건 기준) · ' : recentSubset ? '최근 최대 300건 기준 · ' : ''}{source && <>총 <strong>{total}개</strong>의 공지</>}</span>
       {(query || showSaved || board !== allCategories || category) && <button onClick={clearFilters}>필터 지우기 <X size={13} /></button>}
     </div>
     <RequestStatus request={activeRequest} />

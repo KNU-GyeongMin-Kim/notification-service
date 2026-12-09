@@ -19,6 +19,11 @@ export async function fetchNotices({ page, size, board, category, signal }) {
   return api(`/notices?${params}`, { signal });
 }
 
+export function searchNotices(query, signal) {
+  const params = new URLSearchParams({ q: query, size: '100' });
+  return api(`/search?${params}`, { signal });
+}
+
 export async function fetchRecentNotices(filters) {
   const first = await fetchNotices({ ...filters, page: 1, size: 100 });
   const pages = Math.min(3, Math.ceil(first.total / first.size));
