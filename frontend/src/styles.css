@@ -123,6 +123,7 @@
 .sort-toggle{display:inline-flex;align-items:center;gap:3px;padding:4px;background:#f0eff7;border:1px solid #e6e4ef;border-radius:11px}
 .sort-toggle button{border:0;border-radius:8px;padding:9px 15px;background:transparent;color:#77798c;font-size:14px;font-weight:700;white-space:nowrap;transition:background .18s,color .18s,box-shadow .18s}
 .sort-toggle button:hover{color:#5f52bd}
+.list-tool-right{flex-wrap:wrap}
 .sort-toggle button.active{background:#fff;color:#5c4dbd;box-shadow:0 2px 7px #29243d18}
 @media(max-width:650px){.sort-toggle{padding:3px}.sort-toggle button{padding:8px 11px;font-size:12px}}
 
@@ -270,3 +271,10 @@ body .detail-page .original-notice .notice-source-card a{min-height:40px;font-si
 .list-page .category-tabs button.active:after{display:none}
 
 .notice-image{margin:20px 0}.notice-image img{display:block;max-width:100%;height:auto;border-radius:10px}.notice-image p{padding:14px;background:#f7f6fa;color:#66687c;border-radius:10px;font-size:14px}.notice-image a{color:#5f51bc;text-decoration:underline}
+
+.notice-content{white-space:pre-line;overflow-wrap:anywhere}
+.request-error{margin:14px 0;color:#a83b37;overflow-wrap:anywhere}
+.request-error .button{min-height:36px}
+.settings-fields{display:grid;gap:16px;min-width:0;margin:0;padding:0;border:0}
+.pagination{align-items:center}
+.button:disabled,.save-button:disabled,.logout-button:disabled{cursor:default;opacity:.6}
