@@ -19,6 +19,7 @@ def _now():
 # DB 구조 변경 목록. 번호는 PRAGMA user_version에 기록되고, 아직 적용 안 된 것만 실행된다.
 # 이미 적용된 항목은 수정하지 말고, 새 변경은 맨 아래에 추가한다.
 MIGRATIONS = [
+
     # 1: users 로그인 칸 (비밀번호 해시는 서버가 만들어서 넘긴다)
     """ALTER TABLE users ADD COLUMN name TEXT;
        ALTER TABLE users ADD COLUMN password_hash TEXT;
@@ -37,6 +38,8 @@ MIGRATIONS = [
            category TEXT NOT NULL,
            UNIQUE (user_id, category)
        );""",
+           # 3: 공지 마감일 (YYYY-MM-DD, 마감일 없는 공지는 비어 있음)
+    """ALTER TABLE notices ADD COLUMN deadline TEXT;""",
 ]
 
 
@@ -587,6 +590,35 @@ def mark_notified(notice_id):
     changed = cur.rowcount > 0
     conn.close()
     return changed
+
+
+# ---------------------------------------------------------------- 마감일 (노디르벡)
+
+
+def set_deadline(notice_id, deadline):
+    """공지의 마감일을 저장한다. deadline: 'YYYY-MM-DD' 문자열, 없으면 None."""
+    if deadline is not None:
+        datetime.strptime(deadline, "%Y-%m-%d")  # 형식이 틀리면 ValueError
+    conn = get_conn()
+    conn.execute("UPDATE notices SET deadline = ? WHERE id = ?", (deadline, notice_id))
+    conn.commit()
+    conn.close()
+
+
+def list_notices_with_deadline(from_date=None, limit=50):
+    """마감일이 있는 공지를 마감일이 가까운 순으로 돌려준다.
+    from_date(YYYY-MM-DD) 이후 마감만 가져오고, 없으면 오늘(한국 시간)부터."""
+    if from_date is None:
+        from_date = _now()[:10]
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM notices WHERE deadline IS NOT NULL AND deadline >= ? "
+        "ORDER BY deadline ASC LIMIT ?",
+        (from_date, limit),
+    ).fetchall()
+    conn.close()
+    return [_to_dict(r) for r in rows]
+
 if __name__ == "__main__":
     init_db()
     conn = get_conn()
