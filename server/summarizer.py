@@ -10,9 +10,11 @@ LLM 쪽 함수(llm/ollama_test.py 의 summarize_and_classify)를 그대로 부�
 
 import json
 import logging
+import re
 import socket
 import threading
 import time
+from datetime import date
 from urllib.error import HTTPError, URLError
 
 from database import db
@@ -51,6 +53,23 @@ def summarize_one(notice):
         raise LLMUnavailable(f"Ollama 연결 실패: {e}") from e
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
         raise ValueError(f"모델 응답을 해석할 수 없음: {e}") from e
+
+
+def normalize_deadline(value):
+    """LLM 이 준 마감일을 'YYYY-MM-DD' 로 바꾼다. 날짜가 아니면 None.
+
+    '2026-12-12', '2026.12.12', '2026.12.12.', '2026/12/12', '2026년 12월 12일' 을 받는다.
+    뒤에 시각이 붙어도 된다 ('2026-12-12 18:00'). '해당없음', '확인 필요', 빈 값처럼 날짜가 아닌 것은 None.
+    """
+    if not isinstance(value, str):
+        return None
+    m = re.fullmatch(r"\s*(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*[.일]?(?:\s*\d{1,2}:\d{2})?\s*", value)
+    if not m:
+        return None
+    try:
+        return date(*map(int, m.groups())).isoformat()
+    except ValueError:  # 2026-02-30 같은 없는 날짜
+        return None
 
 
 def summarize_pending(limit=None):
@@ -92,6 +111,9 @@ def summarize_pending(limit=None):
                 log.info("Ollama 연결 확인")
             _ollama_ok = True
             db.save_ai_result(notice["id"], result)
+            deadline = normalize_deadline(result.get("deadline"))
+            if deadline:  # LLM 이 마감일을 주면 저장한다 (없거나 형식이 틀리면 건너뜀)
+                db.set_deadline(notice["id"], deadline)
             done += 1
             log.info(
                 "요약 [%d] %s -> %s (%.1f초)",

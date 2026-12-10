@@ -4,15 +4,21 @@ API 목록은 server/README.md 참고.
 """
 
 import logging
+import mimetypes
 from datetime import timedelta
+from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
+from werkzeug.utils import safe_join
 
 from database import db
 
-from . import auth, config, jobs, notifier, summarizer
+from . import auth, config, jobs, notifier, reminder, summarizer
 
 log = logging.getLogger(__name__)
+
+# 윈도우는 레지스트리 설정에 따라 .js 를 text/plain 으로 보내기도 하는데, 그러면 브라우저가 화면 코드를 실행하지 않는다.
+mimetypes.add_type("text/javascript", ".js")
 
 
 def create_app():
@@ -55,6 +61,7 @@ def create_app():
             last_crawl=jobs.last_crawl,
             last_summary=summarizer.last_summary,
             last_notify=notifier.last_notify,
+            last_remind=reminder.last_remind,
         )
 
     @app.get("/api/notices")
@@ -83,15 +90,71 @@ def create_app():
 
         return jsonify(category=counts("category"), board_category=counts("board_category"))
 
+    @app.get("/api/search")
+    def search():
+        """자연어 검색 (전수민). LLM 이 질문을 분류·키워드로 바꾸고, DB 에서 점수순으로 찾는다."""
+        q = (request.args.get("q") or "").strip()
+        if not q:
+            return jsonify(error="검색어를 입력해 주세요."), 400
+        if len(q) > config.MAX_SEARCH_LENGTH:
+            return jsonify(error=f"검색어는 {config.MAX_SEARCH_LENGTH}자 이하로 입력해 주세요."), 400
+        size = min(max(request.args.get("size", config.PAGE_SIZE, type=int), 1), config.MAX_PAGE_SIZE)
+
+        words = q.split()[:10]
+        parsed = None
+        if config.LLM_ENABLED:
+            try:
+                from llm.search_query import parse_query
+
+                parsed = parse_query(q)
+            except Exception as e:  # Ollama 꺼짐, 시간 초과, 형식 오류 모두 단순 검색으로 대체
+                log.warning("검색어 해석 실패, 단어 검색으로 대체: %s", e)
+        if not parsed or not parsed["keywords"]:  # LLM 을 안 쓰거나 키워드를 못 뽑으면 질문 단어 그대로
+            parsed = {"category": (parsed or {}).get("category"), "keywords": words,
+                      "recent_days": (parsed or {}).get("recent_days")}
+
+        rows = db.search_notices(**parsed, limit=size)
+        if not rows and (parsed["category"] or parsed["recent_days"]):  # LLM 이 조건을 잘못 짚은 경우 대비
+            rows = db.search_notices(parsed["keywords"], None, None, size)
+        if not rows and parsed["keywords"] != words:  # LLM 키워드로도 없으면 질문 단어로 한 번 더
+            rows = db.search_notices(words, None, None, size)
+        return jsonify(items=[notice_to_dict(r) for r in rows], total=len(rows), parsed=parsed)
+    
     @app.errorhandler(404)
     def not_found(e):
-        return jsonify(error="없는 주소입니다."), 404
+        # API 주소가 아니면 빌드된 화면에서 찾는다. 라우트로 만들지 않아서 API 의 404/405 응답에 영향이 없다.
+        page = _frontend_response(request.path) if request.method in ("GET", "HEAD") else None
+        return page or (jsonify(error="없는 주소입니다."), 404)
 
     @app.errorhandler(405)
     def method_not_allowed(e):
         return jsonify(error="이 주소에서 지원하지 않는 요청 방식입니다."), 405
 
     return app
+
+
+def _frontend_response(path):
+    """빌드된 화면(frontend/dist)의 응답. 화면이 없거나 API·없는 파일 주소면 None."""
+    index = config.FRONTEND_DIST / "index.html"
+    if path == "/api" or path.startswith("/api/") or not index.is_file():
+        return None
+
+    name = path.lstrip("/")
+    if name:
+        found = safe_join(str(config.FRONTEND_DIST), name)  # 폴더 밖(../)을 가리키면 None
+        if found is None:
+            return None
+        if Path(found).is_file() and Path(found) != index:
+            # assets/ 안의 파일은 내용이 바뀌면 이름도 바뀌므로 오래 보관해도 된다
+            max_age = 31536000 if name.startswith("assets/") else None
+            return send_file(Path(found).resolve(), max_age=max_age)
+        if name.startswith("assets/"):
+            return None
+
+    # /notices/123 처럼 React 가 처리하는 주소는 index.html 을 보낸다 (새로고침해도 화면이 나오게)
+    resp = send_file(index.resolve())
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 def _filter_value(name):
@@ -113,6 +176,7 @@ def notice_to_dict(row, detail=False):
         "summary_status": row["summary_status"],
         "target": row["target"],
         "application_period": row["application_period"],
+        "deadline": row.get("deadline") or None,  # 마감일 'YYYY-MM-DD', 없으면 null
         "has_attachments": bool(row["attachments"]),
     }
     if detail:
