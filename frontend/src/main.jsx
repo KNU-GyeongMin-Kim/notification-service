@@ -15,14 +15,6 @@ const dateValue = (value) => Date.parse(value?.replace(' ', 'T')) || 0;
 const koreaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' });
 const sortOptions = [['recent', '최신순'], ['oldest', '오래된순'], ['deadline', '마감 임박순']];
 
-function compareDeadlines(a, b, today) {
-  if (!a || !b) return Number(Boolean(b)) - Number(Boolean(a));
-  const aClosed = a < today;
-  const bClosed = b < today;
-  if (aClosed !== bClosed) return aClosed ? 1 : -1;
-  return aClosed ? b.localeCompare(a) : a.localeCompare(b);
-}
-
 function Deadline({ value }) {
   if (!value) return null;
   return <span className="deadline"><Clock3 size={14} aria-hidden="true" /> 마감일 <time dateTime={value}>{formatDate(value)}</time></span>;
@@ -313,11 +305,12 @@ function NoticeListPage() {
   const filtered = localPaging ? (source ?? []).filter((notice) =>
     (!filters.board || notice.board_category === filters.board)
     && (!category || notice.category === category)
+    && (sort !== 'deadline' || (notice.deadline && notice.deadline >= today))
     && (!showSaved || !searchTerm || [notice.title, notice.summary, notice.board_category, notice.category].some((value) => value?.toLowerCase().includes(searchTerm)))
   ) : [];
   if (localPaging && sort !== 'relevance') filtered.sort((a, b) => {
     if (sort === 'deadline') {
-      const order = compareDeadlines(a.deadline, b.deadline, today);
+      const order = a.deadline.localeCompare(b.deadline);
       if (order) return order;
     }
     return (sort === 'oldest' ? 1 : -1) * (dateValue(a.date) - dateValue(b.date));
@@ -331,6 +324,7 @@ function NoticeListPage() {
   }, [localPaging, request.data, page, pageCount]);
 
   const clearFilters = () => {
+    if (sort === 'deadline') setSelectedSort(null);
     setDraft(''); setQuery(''); setSearchParams({}); setBoard(allCategories); setCategory(''); setPage(1);
   };
   const selectBoard = (value) => { setBoard(board === value ? allCategories : value); setPage(1); };
