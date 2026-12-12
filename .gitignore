@@ -237,3 +237,6 @@ __marimo__/
 
 # 메일 미리보기 저장 폴더
 server/outbox/
+
+# 서버 로그
+logs/
